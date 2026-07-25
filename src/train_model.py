@@ -1,19 +1,21 @@
 """
 train_model.py
 
-This file trains the first machine learning model for PacerML.
+This file trains the transaction categorization model for PacerML.
 
-For Sprint 3, the goal is to build a baseline transaction categorization model.
 The model uses transaction descriptions to predict spending categories such as
 food, transportation, shopping, utilities, entertainment, subscriptions, income,
 healthcare, housing, and savings.
 
-This is intentionally simple and practical for the prototype. Later versions of
-the project could include more features such as transaction amount, date, user
-history, and budget behavior.
+The baseline implementation uses TF-IDF text features and Logistic Regression.
+The trained pipeline and model metadata are saved for later inference,
+documentation, and model version tracking.
 """
 
+import json
 import os
+from datetime import datetime, timezone
+from pathlib import Path
 
 import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -31,43 +33,31 @@ DATA_PATH = "data/sample_transactions.csv"
 # Path where the trained model will be saved.
 MODEL_PATH = "models/category_model.pkl"
 
+# Path where the model metadata will be saved.
+METADATA_PATH = "models/model_metadata.json"
+
 
 def train_category_model(data_path: str = DATA_PATH) -> Pipeline:
     """
-    Train a transaction categorization model.
+    Train and save the transaction categorization model.
 
     Parameters:
         data_path (str): Path to the transaction CSV file.
 
     Returns:
-        Pipeline: A trained scikit-learn pipeline.
-
-    Model approach:
-        1. TF-IDF converts transaction descriptions into numeric features.
-        2. Logistic Regression learns patterns between descriptions and categories.
-
-    Why this matters:
-        Machine learning models cannot directly understand text. TF-IDF converts
-        words into numbers, and Logistic Regression uses those numbers to predict
-        the most likely spending category.
+        Pipeline: The trained scikit-learn pipeline.
     """
 
-    # Load and clean the transaction dataset using our preprocessing pipeline.
+    # Load and clean the transaction dataset.
     df = preprocess_transactions(data_path)
 
-    # X is the input feature.
-    # For the baseline model, we are only using the transaction description.
+    # Transaction descriptions are the model inputs.
     X = df["description"]
 
-    # y is the target label the model is trying to predict.
-    # In this case, it is the known transaction category.
+    # Categories are the prediction targets.
     y = df["category"]
 
     # Split the dataset into training and testing sets.
-    # The training set teaches the model, while the test set checks how well it
-    # performs on data it has not seen before.
-    #
-    # stratify=y helps keep category distribution similar in both splits.
     X_train, X_test, y_train, y_test = train_test_split(
         X,
         y,
@@ -76,9 +66,7 @@ def train_category_model(data_path: str = DATA_PATH) -> Pipeline:
         stratify=y,
     )
 
-    # Create a machine learning pipeline.
-    # A pipeline keeps the text vectorizer and model together so they can be
-    # trained, saved, and loaded as one object.
+    # Create the text-classification pipeline.
     model = Pipeline(
         steps=[
             (
@@ -98,17 +86,15 @@ def train_category_model(data_path: str = DATA_PATH) -> Pipeline:
         ]
     )
 
-    # Train the model using the training data.
+    # Train the model.
     model.fit(X_train, y_train)
 
-    # Generate predictions on the test data.
+    # Evaluate the model.
     y_pred = model.predict(X_test)
 
-    # Evaluate the model using accuracy and weighted F1 score.
     accuracy = accuracy_score(y_test, y_pred)
     weighted_f1 = f1_score(y_test, y_pred, average="weighted")
 
-    # Print results so they can be shown in the demo and documented later.
     print("Model training complete.")
     print(f"Accuracy: {accuracy:.2f}")
     print(f"Weighted F1 Score: {weighted_f1:.2f}")
@@ -119,17 +105,37 @@ def train_category_model(data_path: str = DATA_PATH) -> Pipeline:
     # Make sure the models folder exists.
     os.makedirs("models", exist_ok=True)
 
-    # Save the trained pipeline to disk.
-    # This creates a reusable model artifact for prediction.
+    # Save the trained model pipeline.
     joblib.dump(model, MODEL_PATH)
-
     print(f"Model saved to: {MODEL_PATH}")
+
+    # Create metadata describing the training run and model artifact.
+    metadata = {
+        "model_name": "PacerML Transaction Categorization Model",
+        "model_version": "1.0.0",
+        "model_type": "Logistic Regression",
+        "feature_extraction": "TF-IDF",
+        "dataset": data_path,
+        "dataset_size": len(df),
+        "training_date": datetime.now(timezone.utc).isoformat(),
+        "accuracy": round(accuracy, 4),
+        "weighted_f1_score": round(weighted_f1, 4),
+        "categories": sorted(df["category"].unique().tolist()),
+    }
+
+    metadata_path = Path(METADATA_PATH)
+    metadata_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with metadata_path.open("w", encoding="utf-8") as file:
+        json.dump(metadata, file, indent=4)
+
+    print(f"Model metadata saved to: {metadata_path}")
 
     return model
 
 
 # This block runs only when the file is executed directly.
 # Run it from the terminal with:
-# python src/train_model.py
+# python3 src/train_model.py
 if __name__ == "__main__":
     train_category_model()
